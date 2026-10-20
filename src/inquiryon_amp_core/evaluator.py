@@ -170,8 +170,9 @@ def evaluate_single_criterion(criterion: dict, params: Mapping,
     evaluator = criterion.get('evaluator', {}) if isinstance(criterion.get('evaluator'), dict) else {}
     eval_type = str(evaluator.get('type') or 'compute').lower()
     is_hard = criterion.get('hardness') != 'soft'
-    # Hard criteria fail closed if inputs are missing/unresolvable.
-    fallback = True if is_hard else evaluator.get('fallback_result', False)
+    semantics = condition_semantics(criterion)
+    # Hard criteria fail closed: the fallback is the value that TRIGGERS.
+    fallback = (semantics == 'block_when') if is_hard else evaluator.get('fallback_result', False)
     reason = ''
 
     if eval_type == 'llm':
@@ -181,16 +182,23 @@ def evaluate_single_criterion(criterion: dict, params: Mapping,
         compute_eval = evaluator.get('compute', {}) or {}
         llm_eval = evaluator.get('llm', {}) or {}
         outer_fallback = evaluator.get('fallback_result', False)
-        c_fired = eval_formula(compute_eval.get('formula', ''), params,
-                               compute_eval.get('fallback_result', outer_fallback), limits)
+        c_formula = compute_eval.get('formula', '')
+        c_fallback = compute_eval.get('fallback_result', outer_fallback)
+        l_fallback = llm_eval.get('fallback_result', outer_fallback)
+        if is_hard:
+            # Hard criteria fail closed. An empty compute formula must not trigger on its own.
+            l_fallback = fallback
+            if c_formula:
+                c_fallback = fallback
+        c_fired = eval_formula(c_formula, params, c_fallback, limits)
         if c_fired:
             condition_met, reason = True, 'compute_triggered'
         elif _hybrid_command_missing(criterion, params):
-            condition_met, reason = False, 'hybrid_command_missing'
+            condition_met, reason = (fallback if is_hard else False), 'hybrid_command_missing'
         else:
             condition_met, reason = _run_llm_evaluator(
                 criterion, params, llm_eval.get('prompt', ''),
-                llm_eval.get('fallback_result', outer_fallback), llm_evaluator)
+                l_fallback, llm_evaluator)
             reason = reason or ('llm_triggered' if condition_met else 'hybrid_not_triggered')
     elif eval_type == 'input':
         inputs = criteria_inputs if isinstance(criteria_inputs, Mapping) else {}
@@ -207,7 +215,6 @@ def evaluate_single_criterion(criterion: dict, params: Mapping,
         condition_met = eval_formula(evaluator.get('formula', ''), params, fallback, limits)
         reason = 'compute_true' if condition_met else 'compute_false_or_fallback'
 
-    semantics = condition_semantics(criterion)
     triggered = bool(condition_met) if semantics == 'block_when' else (not bool(condition_met))
     return {
         'criterion': criterion,

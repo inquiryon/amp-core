@@ -37,6 +37,13 @@ def test_command_hybrid_skips_llm_when_command_missing():
     )
 
     assert calls == []
+    assert result['triggered'] is True  # hard criterion fails closed (R1 M2)
+    assert result['reason'] == 'hybrid_command_missing'
+
+
+def test_soft_command_hybrid_missing_command_does_not_trigger():
+    crit = {**_command_hybrid(), 'hardness': 'soft'}
+    result = evaluate_single_criterion(crit, {'query': 'x'}, llm_evaluator=lambda c, p: (True, ''))
     assert result['triggered'] is False
     assert result['reason'] == 'hybrid_command_missing'
 
