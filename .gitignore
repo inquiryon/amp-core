@@ -4,3 +4,7 @@ __pycache__/
 dist/
 build/
 .venv/
+
+# Local AI-agent settings and worktrees stay out of git; CLAUDE.md is shared.
+.claude/settings.local.json
+.claude/worktrees/
